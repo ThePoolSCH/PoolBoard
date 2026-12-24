@@ -12,6 +12,8 @@ const WHITE = '205,214,207'
 
 test.beforeEach(async ({ page }) => {
   await page.goto('/')
+  await page.getByRole('button', { name: 'File', exact: true }).click()
+  await page.getByRole('menuitem', { name: 'Load vocal demo' }).click()
   await page.locator('.chan .cname', { hasText: 'Vocal chops' }).dblclick()
   await expect(page.getByRole('img', { name: /Piano roll for Vocal chops/ })).toBeVisible()
 })

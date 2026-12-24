@@ -13,6 +13,7 @@ Todo ocurre en tu navegador. No hay servidor ni cuentas, y tus audios no salen d
 - **Channel rack:** secuenciador por pasos y patterns.
 - **Piano roll:** con tus propios sonidos, escala resaltada, velocity, teclado del PC y MIDI.
 - **Sample editor:** stretch sin cambiar el tono, pitch, formantes, curva de pitch bend, warp, slices, reverse, drive y crush. También graba del micrófono.
+- **Sintetizador:** dos osciladores, unison, FM, filtro, wobble y glide entre notas que se tocan.
 - **Playlist:** patterns, audio estirable y automatización.
 - **Mixer:** EQ, filtro, distorsión, bitcrusher, chorus, delay, reverb, compresor, sidechain y limitador.
 - **Proyecto:** autoguardado, deshacer, archivo `.poolboard` con los audios dentro y exportación a WAV de 24 bits.
@@ -25,7 +26,16 @@ Todo ocurre en tu navegador. No hay servidor ni cuentas, y tus audios no salen d
 4. En **Slices**, pulsa **Detect** y luego **Send to piano roll**: cada sílaba queda en una tecla desde C4.
 5. Arrastra sonidos y patterns a la playlist. Con la herramienta **Stretch**, tira del borde derecho para alargarlos.
 
-La demo que se abre la primera vez (*Corner Pocket*, 145 BPM, sol# menor) usa todas estas técnicas. La voz es sintetizada por código.
+Para ver todas estas técnicas en uso, abre **File → Load vocal demo** (*Corner Pocket*). Su voz es sintetizada por código.
+
+## La canción que se abre por defecto
+
+La primera vez se abre *In for the Kill (remake)*: una recreación instrumental del remix que hizo Skrillex de *In for the Kill*, de La Roux. Son 184 compases a 145 BPM en sol# menor. Un sintetizador toca la melodía de la voz.
+
+- **Créditos:** la canción es de Elly Jackson y Ben Langmaid (La Roux), y el remix, de Skrillex. Esta versión no es oficial ni tiene relación con ellos.
+- **Qué contiene:** ni un fragmento de audio del original. Todo se genera en tu navegador al abrir la app.
+- **Cómo se hizo:** las notas se transcribieron del remix. Los growls, los acordes y los hats salen de tablas de volumen por bandas y de tono, medidas en la grabación (`src/audio/songTables.ts`).
+- **Para volver a ella:** **File → Load demo song**.
 
 ### Hasta dónde llega el stretch
 
@@ -56,6 +66,8 @@ npm run dev
 | `src/audio/scheduler.ts` | Qué suena en cada momento, sin depender de Web Audio |
 | `src/audio/graph.ts` | Grafo de audio, el mismo en directo y al exportar |
 | `src/audio/effects/`, `src/audio/instruments/` | Efectos, sampler y sintetizador |
+| `src/audio/formantSynth.ts`, `src/audio/songSounds.ts` | Sonidos de la canción por defecto, sintetizados en Web Workers |
+| `src/state/killSong.ts`, `src/state/demo.ts` | La canción por defecto y la demo vocal |
 | `src/state/`, `src/storage/` | Proyecto, historial y guardado |
 | `src/ui/` | Interfaz (React y canvas) |
 

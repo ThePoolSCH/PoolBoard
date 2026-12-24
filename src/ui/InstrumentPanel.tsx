@@ -16,6 +16,7 @@ const S: Record<string, ParamDef> = Object.fromEntries(([
   { key: 'sub', label: 'Sub', min: 0, max: 1, def: 0, unit: '%' }, { key: 'noise', label: 'Noise', min: 0, max: 1, def: 0, unit: '%' }, { key: 'fm', label: 'FM', min: 0, max: 1, def: 0, unit: '%' },
   { key: 'cutoff', label: 'Cutoff', min: 40, max: 16000, def: 6000, curve: 'log', unit: 'Hz' }, { key: 'res', label: 'Reso', min: 0, max: 24, def: 1, unit: 'dB' },
   { key: 'envAmt', label: 'Env amount', min: -60, max: 60, def: 0, unit: 'st' }, { key: 'drive', label: 'Drive', min: 0, max: 1, def: 0, unit: '%' },
+  { key: 'glide', label: 'Glide', min: 0, max: 1, def: 0, unit: 's' },
   { key: 'lfoAmt', label: 'Amount', min: 0, max: 60, def: 0, unit: 'st' },
 ] as ParamDef[]).map((d) => [d.key, d]))
 const WAVES: { v: Wave; label: string }[] = [{ v: 'sine', label: 'Sine' }, { v: 'triangle', label: 'Tri' }, { v: 'sawtooth', label: 'Saw' }, { v: 'square', label: 'Square' }]
@@ -30,7 +31,7 @@ export function InstrumentPanel({ c }: { c: Channel }) {
   const inst = c.inst
   const sampler = (fn: (i: SamplerParams) => void, key?: string) => upd((d) => fn(d.inst as SamplerParams), key)
   const synth = (fn: (i: SynthParams) => void, key?: string) => upd((d) => fn(d.inst as SynthParams), key)
-  const K = (k: string) => inst.kind === 'synth' && <Knob key={k} def={S[k]} color={c.color} value={inst[k as 'cutoff']} onChange={(v) => synth((i) => { i[k as 'cutoff'] = v }, k)} />
+  const K = (k: string) => inst.kind === 'synth' && <Knob key={k} def={S[k]} color={c.color} value={inst[k as 'cutoff'] ?? S[k].def} onChange={(v) => synth((i) => { i[k as 'cutoff'] = v }, k)} />
   return (
     <div className="inst">
       <div className="row">
@@ -72,7 +73,7 @@ export function InstrumentPanel({ c }: { c: Channel }) {
         <div className="group"><h3>Oscillators</h3>
           <div className="row"><Choice label="Oscillator 1" value={inst.wave} options={WAVES} onChange={(v) => synth((i) => { i.wave = v })} /><span className="dim">Osc 1</span></div>
           <div className="row"><Choice label="Oscillator 2" value={inst.wave2} options={WAVES} onChange={(v) => synth((i) => { i.wave2 = v })} /><span className="dim">Osc 2</span></div>
-          <div className="knobs">{['mix2', 'octave2', 'unison', 'detune', 'sub', 'noise', 'fm'].map(K)}</div>
+          <div className="knobs">{['mix2', 'octave2', 'unison', 'detune', 'sub', 'noise', 'fm', 'glide'].map(K)}</div>
         </div>
         <div className="group"><h3>Filter</h3><div className="knobs">{['cutoff', 'res', 'envAmt', 'drive'].map(K)}</div></div>
         <div className="group"><h3>Wobble (LFO on the cutoff)</h3>

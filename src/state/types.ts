@@ -60,6 +60,8 @@ export interface SynthParams {
   lfoAmt: number // semitones on the cutoff
   lfoShape: Wave
   drive: number
+  /** seconds to slide from the previous note when two notes touch */
+  glide?: number
 }
 
 export interface Channel {

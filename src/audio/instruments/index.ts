@@ -11,7 +11,7 @@ export interface Voice {
   kill(t: number): void
   ended: Promise<void>
 }
-export interface NoteOn { pitch: number; vel: number; when: number; dur: number | null; late?: number; bpm: number }
+export interface NoteOn { pitch: number; vel: number; when: number; dur: number | null; late?: number; bpm: number; from?: number }
 
 function track(ctx: BaseAudioContext, amp: GainNode, sources: AudioScheduledSourceNode[], nodes: AudioNode[], release: () => void): Voice {
   let left = sources.length
@@ -140,14 +140,21 @@ export function playSynth(ctx: BaseAudioContext, dest: AudioNode, p: SynthParams
   if (p.sub > 0) osc('sine', hz / (hz > 90 ? 2 : 1)).connect(add(new GainNode(ctx, { gain: p.sub * 0.5 }))).connect(amp)
   amp.connect(dest)
 
+  let lfo: OscillatorNode | null = null
   if (p.lfoAmt > 0) {
     const rate = n.bpm / 60 / p.lfoRate
-    const lfo = osc(p.lfoShape, rate), depth = add(new GainNode(ctx, { gain: p.lfoAmt * 100 }))
+    lfo = osc(p.lfoShape, rate)
+    const depth = add(new GainNode(ctx, { gain: p.lfoAmt * 100 }))
     lfo.connect(depth); depth.connect(f1.detune); depth.connect(f2.detune)
   }
   const off = n.dur === null ? null : start + n.dur
   if (p.envAmt) for (const f of [f1, f2]) envelope(f.detune, p.fenv, 0, p.envAmt * 100, start, off, late)
   envelope(amp.gain, p.env, 0, n.vel, start, off, late)
+  if (p.glide && n.from !== undefined && n.from !== n.pitch && late < p.glide) for (const o of sources) if (o instanceof OscillatorNode && o !== lfo) {
+    const to = o.detune.value
+    o.detune.setValueAtTime(to + (n.from - n.pitch) * 100 * (1 - late / p.glide), start)
+    o.detune.linearRampToValueAtTime(to, start + p.glide - late)
+  }
   for (const s of sources) { s.start(start); if (off !== null) s.stop(off + p.env.r + 0.02) }
   return track(ctx, amp, sources, nodes, () => {
     const now = ctx.currentTime

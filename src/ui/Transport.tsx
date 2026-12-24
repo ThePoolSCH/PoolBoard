@@ -3,7 +3,7 @@ import { useStore, addPattern, deletePattern, edit, getUi, play, selectPattern, 
 import { engine } from '../audio/engine'
 import { Choice, NumberBox, openMenu, Toggle, useFrame } from './widgets'
 import { Icon } from './icons'
-import { exportWav, loadDemo, newProject, openFile, saveFile } from './fileActions'
+import { exportWav, loadDemo, loadVocalDemo, newProject, openFile, saveFile } from './fileActions'
 import { connectMidi } from './keyboard'
 import { T } from './theme'
 
@@ -46,7 +46,7 @@ export function Transport({ onHelp }: { onHelp: () => void }) {
         const r = e.currentTarget.getBoundingClientRect()
         openMenu(r.left, r.bottom + 4, [
           { label: 'New project', run: newProject }, { label: 'Open project…', run: () => file.current!.click() }, { label: 'Save project file', run: saveFile },
-          { label: ui.mode === 'song' ? 'Export song as WAV' : 'Export pattern as WAV', run: () => void exportWav() }, { label: 'Load demo song', run: loadDemo },
+          { label: ui.mode === 'song' ? 'Export song as WAV' : 'Export pattern as WAV', run: () => void exportWav() }, { label: 'Load demo song', run: loadDemo }, { label: 'Load vocal demo', run: loadVocalDemo },
         ])
       }}>File</button>
       <input ref={file} type="file" accept=".poolboard,.zip" hidden onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void openFile(f) }} />

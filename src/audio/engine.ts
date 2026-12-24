@@ -116,7 +116,7 @@ class Engine {
     const c = this.project.channels.find((x) => x.id === channelId)
     if (c?.inst.kind === 'sampler') {
       const inst = c.inst, s = this.project.sounds.find((x) => x.id === inst.soundId)
-      if (s && bank.sample(s.sampleId)) await bank.render(s, inst.keys === 'stretch' ? { ratio: 1, semitones: pitch - s.root } : NO_EXTRA).catch(() => {})
+      if (s && bank.has(s.sampleId)) await bank.render(s, inst.keys === 'stretch' ? { ratio: 1, semitones: pitch - s.root } : NO_EXTRA).catch(() => {})
     }
     return g.note(channelId, { pitch, vel, when: g.ctx.currentTime + 0.003, dur, bpm: this.project.bpm })
   }

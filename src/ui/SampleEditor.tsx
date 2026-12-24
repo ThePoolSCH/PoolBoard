@@ -95,6 +95,7 @@ export function SampleEditor() {
   })
   if (!s) return <div className="empty" style={{ padding: 20 }}>Pick a sound in the list on the left, or import one.</div>
   const src = bank.sample(s.sampleId)
+  if (!src && bank.has(s.sampleId)) return <div className="empty" style={{ padding: 20 }}>Preparing {s.name}…</div>
   if (!src) return <div className="empty" style={{ padding: 20 }}>The audio for {s.name} is missing. Import the file again.</div>
 
   const e = s.edit, dur = bank.duration(s), beatSec = 60 / p.bpm

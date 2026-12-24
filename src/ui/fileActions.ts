@@ -1,6 +1,7 @@
 import type { Project } from '../state/types'
 import { emptyProject } from '../state/defaults'
 import { demoProject } from '../state/demo'
+import { killProject } from '../state/killSong'
 import { getProject, playMode, stop, toast, useStore } from '../state/store'
 import { bank, toBuffer } from '../audio/bank'
 import { renderProject } from '../audio/exporter'
@@ -17,21 +18,33 @@ function download(data: Uint8Array<ArrayBuffer>, name: string, type: string) {
 }
 const fileName = (p: Project) => p.name.trim().replace(/[^\p{L}\p{N} _-]+/gu, '').trim() || 'poolboard'
 
-/** Loads the autosaved project, or the demo on a first visit. */
+/** The first default was the vocal demo: visitors who never touched it get the current one, once. */
+function firstLookAtNewDefault() {
+  const key = 'poolboard-default-song'
+  try { const seen = localStorage.getItem(key); localStorage.setItem(key, '1'); return !seen } catch { return false }
+}
+const untouchedOldDefault = (p: Project) => JSON.stringify(p) === JSON.stringify(demoProject())
+function open(p: Project) {
+  useStore.getState().load(p)
+  void bank.prepare(p) // so Play starts at once
+}
+
+/** Loads the autosaved project, or the default song on a first visit. */
 export async function boot() {
+  const fresh = firstLookAtNewDefault()
   try {
     const p = await loadCurrent()
-    if (p) {
+    if (p && !(fresh && untouchedOldDefault(p))) {
       const missing: string[] = []
       for (const id of usedSamples(p)) {
         const s = await getSample(id)
         if (s) bank.addSample(id, toBuffer(s.channels, s.sampleRate)); else missing.push(id)
       }
-      useStore.getState().load(p)
+      open(p)
       if (missing.length) toast(`${missing.length} sound(s) could not be found in this browser and will be silent.`, true)
       void pruneSamples(usedSamples(p))
-    } else useStore.getState().load(demoProject())
-  } catch { useStore.getState().load(demoProject()) }
+    } else open(killProject())
+  } catch { open(killProject()) }
   let timer = 0
   const save = () => { timer = 0; void saveCurrent(getProject()).catch(() => {}) }
   useStore.subscribe((s, prev) => { if (s.project !== prev.project) { clearTimeout(timer); timer = window.setTimeout(save, 600) } })
@@ -39,7 +52,8 @@ export async function boot() {
 }
 const okToReplace = () => !useStore.getState().history.past.length || confirm('Replace the current project? Save it to a file first if you want to keep it.')
 export function newProject() { if (okToReplace()) useStore.getState().load(emptyProject()) }
-export function loadDemo() { if (okToReplace()) useStore.getState().load(demoProject()) }
+export function loadDemo() { if (okToReplace()) open(killProject()) }
+export function loadVocalDemo() { if (okToReplace()) open(demoProject()) }
 
 export function saveFile() {
   const p = getProject()

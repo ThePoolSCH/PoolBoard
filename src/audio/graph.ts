@@ -6,6 +6,8 @@ import { playSampler, playSynth, type NoteOn, type Voice } from './instruments'
 import { bank } from './bank'
 import { targetKey, type PlayEvent } from './scheduler'
 
+/** seconds of fade at the edges of audio clips */
+const FADE = 0.004
 const taper = (v: number) => v * v * 1.25 // 80 % sits near unity
 
 class Strip {
@@ -115,7 +117,13 @@ export class Graph {
   note(channelId: string, n: NoteOn): Voice | null {
     const c = this.chans.get(channelId), s = this.channels.get(channelId)
     if (!c || !s) return null
-    if (c.inst.kind === 'synth') return this.keep(playSynth(this.ctx, s.input, c.inst, n))
+    if (c.inst.kind === 'synth') {
+      // Touching notes slide: remember where the previous one was and when it ends.
+      const prev = c.inst.glide ? this.slides.get(channelId) : undefined
+      if (c.inst.glide) this.slides.set(channelId, { pitch: n.pitch, start: n.when, end: n.dur === null ? Infinity : n.when + n.dur })
+      const from = prev && prev.start < n.when && prev.end >= n.when - 0.004 ? prev.pitch : undefined
+      return this.keep(playSynth(this.ctx, s.input, c.inst, { ...n, from }))
+    }
     const sound = c.inst.soundId ? this.sounds.get(c.inst.soundId) : undefined
     return sound ? this.keep(playSampler(this.ctx, s.input, c.inst, sound, n)) : null
   }
@@ -137,13 +145,14 @@ export class Graph {
       const now = this.live ? this.ctx.currentTime : 0
       const slip = Math.max(0, now + 0.005 - t) // rendered after its start time: come in late, in sync
       const offset = (clip.offset + e.late) * spb + slip
-      const dur = Math.min(Math.min(e.len, cut) * spb - slip, buf.duration - offset)
+      // Fades run past the end of the clip, so back-to-back clips cross-fade instead of dipping.
+      const dur = Math.min(Math.min(e.len, cut) * spb - slip + FADE, buf.duration - offset)
       if (dur <= 0.005) return
       const src = new AudioBufferSourceNode(this.ctx, { buffer: buf }), g = new GainNode(this.ctx, { gain: 0 })
       const at = t + slip, vol = taper(clip.vol)
       src.connect(g).connect(this.trackIn(clip.track))
-      if (offset > 0.001) { g.gain.setValueAtTime(0, at); g.gain.linearRampToValueAtTime(vol, at + 0.003) } else g.gain.setValueAtTime(vol, at)
-      g.gain.setValueAtTime(vol, Math.max(at + 0.003, at + dur - 0.004)); g.gain.linearRampToValueAtTime(0, at + dur)
+      if (offset > 0.001) { g.gain.setValueAtTime(0, at); g.gain.linearRampToValueAtTime(vol, at + FADE) } else g.gain.setValueAtTime(vol, at)
+      g.gain.setValueAtTime(vol, Math.max(at + FADE, at + dur - FADE)); g.gain.linearRampToValueAtTime(0, at + dur)
       src.start(at, offset, dur)
       let finish: () => void = () => {}
       const ended = new Promise<void>((r) => (finish = r))
@@ -155,6 +164,7 @@ export class Graph {
     else if (this.live) { const run = this.run; void bank.render(sound, x).then((b) => { if (run === this.run) begin(b) }, () => {}) }
   }
   private run = 0
+  private slides = new Map<string, { pitch: number; start: number; end: number }>()
 
   private paramsOf(t: AutoTarget): { params: AudioParam[]; set: (norm: number, time: number, how: Move) => void } | null {
     if (t.kind === 'fx') {
@@ -180,6 +190,7 @@ export class Graph {
   /** Stops everything and returns automated controls to their knob positions. */
   stop() {
     this.run++
+    this.slides.clear()
     const now = this.ctx.currentTime
     for (const v of this.voices) v.kill(now)
     this.voices.clear()
