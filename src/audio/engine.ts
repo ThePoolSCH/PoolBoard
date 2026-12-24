@@ -54,12 +54,12 @@ class Engine {
 
   async play(mode: PlayMode, from: number) {
     const token = ++this.starting
-    const graph = await this.init()
     this.halt()
+    this.mode = mode
+    this.start = from // before any await, so the playhead never shows the previous start
+    const graph = await this.init()
     this.held = await bank.prepare(this.project)
     if (token !== this.starting) return
-    this.mode = mode
-    this.start = from
     this.bpm = this.project.bpm
     this.anchorAbs = this.nextAbs = 0
     this.anchorTime = graph.ctx.currentTime + 0.06
