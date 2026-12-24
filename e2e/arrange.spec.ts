@@ -83,3 +83,16 @@ test('notes played on the keyboard are recorded', async ({ page }) => {
   await page.getByRole('tab', { name: 'Piano roll' }).click()
   await expect(page.getByRole('img', { name: 'Piano roll for Synth: 1 notes' })).toBeVisible()
 })
+
+test('an automation clip can be drawn into a rise', async ({ page }) => {
+  await page.getByRole('tab', { name: 'Mixer' }).click()
+  await page.locator('.strip', { has: page.locator('input[value="Vocals"]') }).click({ position: { x: 40, y: 50 } })
+  await page.getByRole('button', { name: 'Effect', exact: true }).click()
+  await page.getByRole('menuitem', { name: 'Reverb' }).click()
+  await page.getByRole('slider', { name: 'Mix' }).click({ button: 'right' })
+  await page.getByRole('menuitem', { name: 'Create automation clip' }).click()
+  await expect(page.getByText('Vocals: Reverb mix, 25% to 25%')).toBeVisible()
+  const o = await at(page, 0, 0), y = (v: number) => o.y - 7 + 19 + (1 - v) * 21
+  await drag(page, { x: o.x + 16 * ZOOM - 2, y: y(0.25) }, { x: o.x + 16 * ZOOM - 2, y: y(1) - 2 })
+  await expect(page.getByText('Vocals: Reverb mix, 25% to 100%')).toBeVisible()
+})

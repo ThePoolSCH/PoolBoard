@@ -141,9 +141,10 @@ export function Playlist() {
   const edge = (h: Hit, c: Clip) => h.x > X(c.start + c.len) - Math.min(8, (c.len * zoom) / 3)
   const update = (ids: Set<string>, fn: (c: Clip) => void, key?: string) => edit((d) => { for (const c of d.clips) if (ids.has(c.id)) fn(c as Clip) }, key)
 
+  const autoBox = (c: AutoClip) => ({ w: c.len * zoom - 1, x0: X(c.start), top: RULER + c.row * ROW + 1 + TITLE + 1 + 3, hgt: ROW - 3 - TITLE - 2 - 6 })
+  const autoPoint = (h: Hit, c: AutoClip) => { const { w, x0, top, hgt } = autoBox(c); return c.points.findIndex((k) => Math.hypot(x0 + k.t * w - h.x, top + (1 - k.v) * hgt - h.y) < 8) }
   const autoDown = (h: Hit, c: AutoClip) => {
-    const w = c.len * zoom - 1, x0 = X(c.start), top = RULER + c.row * ROW + 1 + TITLE + 1 + 3, hgt = ROW - 3 - TITLE - 2 - 6
-    const i = c.points.findIndex((k) => Math.hypot(x0 + k.t * w - h.x, top + (1 - k.v) * hgt - h.y) < 8), key = `auto${uid()}`
+    const { w, x0, top, hgt } = autoBox(c), i = autoPoint(h, c), key = `auto${uid()}`
     if (h.e.button === 2) { if (i >= 0 && c.points.length > 1) update(new Set([c.id]), (d) => { (d as AutoClip).points.splice(i, 1) }); return i >= 0 }
     const rest = c.points.filter((_, k) => k !== i)
     const at = (m: Hit) => { let t = (m.x - x0) / w; const g = snap / c.len; if (snap && !m.e.shiftKey) t = Math.round(t / g) * g; return { t: Math.min(1, Math.max(0, t)), v: Math.min(1, Math.max(0, 1 - (m.y - top) / hgt)) } }
@@ -204,7 +205,8 @@ export function Playlist() {
       } else edit((d) => { d.clips.find((x) => x.id === c.id)!.len = at; d.clips.push(right) })
       return
     }
-    if (c.kind === 'auto' && body && !edge(h, c)) { setUi({ selection: [c.id] }); const r = autoDown(h, c); return typeof r === 'function' ? r : undefined }
+    // Points win over the clip edge, or the last one could never be grabbed.
+    if (c.kind === 'auto' && body && (!edge(h, c) || autoPoint(h, c) >= 0)) { setUi({ selection: [c.id] }); const r = autoDown(h, c); return typeof r === 'function' ? r : undefined }
     const key = `clip${uid()}`
     if (edge(h, c)) {
       setUi({ selection: [c.id] })
@@ -247,7 +249,7 @@ export function Playlist() {
       </div>
       <ScrollCanvas label={`Playlist: ${p.clips.length} clips`} scroller={scroller} width={HEAD + beats * zoom} height={RULER + p.rows.length * ROW} draw={draw} onDown={onDown}
         hint="Click to place, drag to move, right-click to delete, Shift-drag to copy, Ctrl-drag to select, Ctrl+B to repeat. Click the ruler to set the start, drag it to loop."
-        onHover={(h) => { if (h.vy < RULER) return 'text'; if (h.vx < HEAD) return 'pointer'; const c = clipAt(h); if (!c) return tool === 'cut' ? 'default' : 'copy'; return tool === 'cut' ? 'col-resize' : edge(h, c) ? 'ew-resize' : c.kind === 'auto' && h.y - (RULER + c.row * ROW) > TITLE + 1 ? 'crosshair' : 'grab' }}
+        onHover={(h) => { if (h.vy < RULER) return 'text'; if (h.vx < HEAD) return 'pointer'; const c = clipAt(h); if (!c) return tool === 'cut' ? 'default' : 'copy'; return tool === 'cut' ? 'col-resize' : c.kind === 'auto' && autoPoint(h, c) >= 0 ? 'grab' : edge(h, c) ? 'ew-resize' : c.kind === 'auto' && h.y - (RULER + c.row * ROW) > TITLE + 1 ? 'crosshair' : 'grab' }}
         onDouble={(h) => { const c = h.vx > HEAD && h.vy > RULER ? clipAt(h) : undefined; if (c?.kind === 'pattern') { selectPattern(c.patternId); setUi({ dock: 'rack' }) } if (c?.kind === 'audio') openSound(c.soundId) }}
         onZoom={(f, h) => setZoom((z) => { const n = Math.min(160, Math.max(1.5, z * f)); if (n !== z) anchor.current = { beat: (h.x - HEAD) / z, vx: h.vx }; return n })}
         onDrop={(h, data) => {
