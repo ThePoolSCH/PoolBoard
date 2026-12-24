@@ -1,11 +1,13 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { edit, getUi, selectPattern, setUi, useStore } from '../state/store'
 import { NOTE_NAMES, noteName, SCALES, uid } from '../state/defaults'
-import type { Note } from '../state/types'
+import type { Note, SamplerParams } from '../state/types'
 import { engine } from '../audio/engine'
 import { SLICE_BASE } from '../audio/instruments'
 import type { Voice } from '../audio/instruments'
-import { ScrollCanvas, Toggle, useFrame, type Hit, type View } from './widgets'
+import { Choice, ScrollCanvas, Toggle, useFrame, type Hit, type View } from './widgets'
+import { KEY_MODES } from './keyModes'
+import { press, usePressed } from './keyboard'
 import { alpha, T } from './theme'
 
 const KEYS = 64, RULER = 20, ROW = 15, VEL = 58, HI = 108, LO = 21
@@ -19,6 +21,7 @@ export function PianoRoll() {
   const [zoom, setZoom] = useState(96)
   const [snap, setSnap] = useState(0.25)
   const [picked, setPicked] = useState<Set<string>>(new Set())
+  const pressed = usePressed((s) => s.keys)
   const [box, setBox] = useState<{ x0: number; y0: number; x1: number; y1: number } | null>(null)
   const lastLen = useRef(0.5), scroller = useRef<HTMLDivElement>(null), head = useRef<HTMLDivElement>(null)
   const notes = ch ? pat.notes[ch.id] ?? [] : []
@@ -37,6 +40,14 @@ export function PianoRoll() {
     el.scrollTop = Y(mid) - (el.clientHeight - VEL) / 2
     setPicked(new Set())
   }, [channelId, patternId])
+  // A key played outside the visible octaves would light up unseen: bring it into view.
+  useEffect(() => {
+    const el = scroller.current, last = [...pressed.entries()].pop()
+    if (!el || !last || last[0] === 'mouse') return
+    const y = Y(last[1])
+    if (y < el.scrollTop + RULER) el.scrollTop = y - RULER - ROW * 2
+    else if (y + ROW > el.scrollTop + el.clientHeight - VEL) el.scrollTop = y + ROW * 3 - (el.clientHeight - VEL)
+  }, [pressed])
   // Zooming keeps the beat under the pointer in place.
   const anchor = useRef<{ beat: number; vx: number } | null>(null)
   useLayoutEffect(() => { const a = anchor.current; if (a) { scroller.current!.scrollLeft = X(a.beat) - a.vx; anchor.current = null } }, [zoom])
@@ -81,6 +92,7 @@ export function PianoRoll() {
   const inScale = (m: number) => scale.includes((((m - p.scale.root) % 12) + 12) % 12)
   const beats = Math.max(pat.len + 4, ...notes.map((n) => n.start + n.len + 1))
 
+  const lit = new Set(pressed.values())
   const draw = (g: CanvasRenderingContext2D, v: View) => {
     const bottom = v.h - VEL
     g.font = `500 11px ${T.font}`; g.textBaseline = 'middle'
@@ -90,6 +102,7 @@ export function PianoRoll() {
       const usable = slices ? m >= SLICE_BASE && m < SLICE_BASE + sliceCount : inScale(m)
       g.fillStyle = usable ? '#18231f' : T.bgAlt; g.fillRect(KEYS, y, v.w, ROW)
       if (!slices && ((m - p.scale.root) % 12 + 12) % 12 === 0) { g.fillStyle = alpha(T.chalk, 0.07); g.fillRect(KEYS, y, v.w, ROW) }
+      if (lit.has(m)) { g.fillStyle = alpha(ch.color, 0.16); g.fillRect(KEYS, y, v.w, ROW) }
       g.fillStyle = T.line; g.fillRect(KEYS, y + ROW - 1, v.w, 1)
     }
     const step = zoom * (snap || 0.25) >= 7 ? snap || 0.25 : zoom >= 14 ? 1 : 4
@@ -116,11 +129,11 @@ export function PianoRoll() {
       const y = Y(m) - v.y, black = [1, 3, 6, 8, 10].includes(((m % 12) + 12) % 12)
       if (slices) {
         const ok = m >= SLICE_BASE && m < SLICE_BASE + sliceCount
-        g.fillStyle = ok ? '#cdd6cf' : '#26332e'; g.fillRect(0, y, KEYS - 1, ROW - 1)
+        g.fillStyle = lit.has(m) ? (ok ? ch.color : T.lineStrong) : ok ? '#cdd6cf' : '#26332e'; g.fillRect(0, y, KEYS - 1, ROW - 1)
         if (ok) { g.fillStyle = '#17201c'; g.fillText(`Slice ${m - SLICE_BASE + 1}`, 6, y + ROW / 2) }
       } else {
-        g.fillStyle = black ? '#26332e' : '#cdd6cf'; g.fillRect(0, y, KEYS - 1, ROW - 1)
-        if (m % 12 === 0 || !black) { g.fillStyle = m % 12 === 0 ? '#17201c' : '#7b8a82'; g.fillText(m % 12 === 0 ? noteName(m) : NOTE_NAMES[m % 12], KEYS - 26, y + ROW / 2) }
+        g.fillStyle = lit.has(m) ? ch.color : black ? '#26332e' : '#cdd6cf'; g.fillRect(0, y, KEYS - 1, ROW - 1)
+        if (m % 12 === 0 || !black || lit.has(m)) { g.fillStyle = m % 12 === 0 || lit.has(m) ? '#17201c' : '#7b8a82'; g.fillText(m % 12 === 0 || lit.has(m) ? noteName(m) : NOTE_NAMES[m % 12], KEYS - 26, y + ROW / 2) }
       }
     }
     g.restore()
@@ -164,7 +177,8 @@ export function PianoRoll() {
     if (h.vy < RULER) return
     if (h.vx < KEYS) {
       let pitch = pitchAt(h.y), v: Promise<Voice | null> = engine.noteOn(ch.id, pitch)
-      return { move: (m: Hit) => { const n = pitchAt(m.y); if (n !== pitch) { void v.then((x) => x?.release()); pitch = n; v = engine.noteOn(ch.id, n) } }, up: () => void v.then((x) => x?.release()) }
+      press('mouse', pitch)
+      return { move: (m: Hit) => { const n = pitchAt(m.y); if (n !== pitch) { void v.then((x) => x?.release()); pitch = n; press('mouse', n); v = engine.noteOn(ch.id, n) } }, up: () => { press('mouse', null); void v.then((x) => x?.release()) } }
     }
     if (h.e.button === 2) {
       const wipe = (m: Hit) => { const { notes } = live.current; const n = [...notes].reverse().find((n) => m.y >= Y(n.pitch) && m.y < Y(n.pitch) + ROW && m.x >= X(n.start) && m.x <= X(n.start + n.len)); if (n) change((l) => l.filter((x) => x.id !== n.id), 'wipe') }
@@ -233,6 +247,7 @@ export function PianoRoll() {
         <select aria-label="Channel" value={ch.id} onChange={(e) => setUi({ channelId: e.target.value })}>{p.channels.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select>
         <select aria-label="Pattern" value={pat.id} onChange={(e) => selectPattern(e.target.value)}>{p.patterns.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select>
         <select aria-label="Pattern length" value={pat.len} onChange={(e) => { const v = +e.target.value; edit((d) => { d.patterns.find((x) => x.id === pat.id)!.len = v }) }}>{[2, 4, 8, 16, 32].map((b) => <option key={b} value={b}>{b < 4 ? 'Half bar' : `${b / 4} bar${b > 4 ? 's' : ''}`}</option>)}</select>
+        {ch.inst.kind === 'sampler' && <Choice<SamplerParams['keys']> label="What the keys play" value={ch.inst.keys} onChange={(v) => edit((d) => { const i = d.channels.find((c) => c.id === ch.id)!.inst; if (i.kind === 'sampler') { i.keys = v; if (v !== 'resample') i.gate = true } })} options={KEY_MODES} />}
         <span className="dim">Snap</span>
         <select aria-label="Snap" value={snap} onChange={(e) => setSnap(+e.target.value)}>{SNAPS.map((s) => <option key={s.l} value={s.v}>{s.l}</option>)}</select>
         <span className="dim">Scale</span>

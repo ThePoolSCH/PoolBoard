@@ -2,6 +2,7 @@ import { edit, getUi, openSound, setUi, useStore } from '../state/store'
 import { SYNTH_PRESETS, uid } from '../state/defaults'
 import type { Adsr, Channel, SamplerParams, SynthParams, Wave } from '../state/types'
 import { DIVISION_LABELS, DIVISIONS, type ParamDef } from '../audio/effects/defs'
+import { KEY_MODES } from './keyModes'
 import { Choice, Knob, openMenu, Toggle } from './widgets'
 import { Icon } from './icons'
 
@@ -57,9 +58,7 @@ export function InstrumentPanel({ c }: { c: Channel }) {
         </div>
         <div className="group">
           <h3>Keys</h3>
-          <Choice label="Keys" value={inst.keys} onChange={(v) => sampler((i) => { i.keys = v })} options={[
-            { v: 'resample', label: 'Resample', hint: 'Classic sampler: higher notes play faster.' }, { v: 'stretch', label: 'Stretch', hint: 'Every note keeps the original length. Best for singing with a vocal.' },
-            { v: 'slices', label: 'Slices', hint: 'Each key from C4 up plays one slice of the sound.' }]} />
+          <Choice label="Keys" value={inst.keys} onChange={(v) => sampler((i) => { i.keys = v })} options={KEY_MODES} />
           <div className="row">
             <Toggle on={inst.gate} onChange={(v) => sampler((i) => { i.gate = v })} hint="On: the sound stops when the note ends. Off: it always plays to its end.">Cut at note end</Toggle>
             <Toggle on={inst.loop} onChange={(v) => sampler((i) => { i.loop = v; if (v) i.gate = true })} hint="Repeat the sound for as long as the note lasts.">Loop</Toggle>

@@ -1,4 +1,5 @@
 /** Live playing from the computer keyboard and MIDI, plus note recording. */
+import { create } from 'zustand'
 import { edit, getProject, getUi, setUi, stop, toast, togglePlay, useStore, type Dock } from '../state/store'
 import { uid } from '../state/defaults'
 import { engine } from '../audio/engine'
@@ -15,16 +16,26 @@ export function keyToPitch(k: string): number | null {
 interface Held { voice: Promise<Voice | null>; pitch: number; vel: number; at: number; channel: string; pattern: string }
 const held = new Map<string, Held>()
 
+/** Pitches held right now, by computer keyboard, MIDI or mouse, so the piano roll can light them. */
+export const usePressed = create<{ keys: ReadonlyMap<string, number> }>(() => ({ keys: new Map() }))
+export function press(id: string, pitch: number | null) {
+  const keys = new Map(usePressed.getState().keys)
+  if (pitch === null) keys.delete(id); else keys.set(id, pitch)
+  usePressed.setState({ keys })
+}
+
 function down(id: string, pitch: number, vel: number) {
   if (held.has(id)) return
   const ui = getUi()
   if (!ui.channelId) return
+  press(id, pitch)
   held.set(id, { voice: engine.noteOn(ui.channelId, pitch, vel), pitch, vel, at: ui.playing && ui.mode === 'pattern' ? engine.position() : -1, channel: ui.channelId, pattern: ui.patternId })
 }
 function up(id: string) {
   const h = held.get(id)
   if (!h) return
   held.delete(id)
+  press(id, null)
   void h.voice.then((v) => v?.release())
   const ui = getUi(), pat = getProject().patterns.find((p) => p.id === h.pattern)
   if (!ui.armed || !ui.playing || h.at < 0 || !pat) return
