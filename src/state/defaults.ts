@@ -55,3 +55,5 @@ export function emptyProject(): Project {
     clips: [], loop: null,
   }
 }
+/** Slices map to keys upward from C4, so more than this would not fit the keyboard. */
+export const SLICE_LIMIT = 47

@@ -20,6 +20,7 @@ export interface UiState {
   playing: boolean; preparing: boolean; rendering: number
   playFrom: number
   armed: boolean
+  midi?: boolean
   selection: string[] // clips
   toast: { text: string; bad?: boolean; id: number } | null
 }

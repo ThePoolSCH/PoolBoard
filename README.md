@@ -1,1 +1,62 @@
 # PoolBoard
+
+Un estudio de música en el navegador, al estilo de un FL Studio simplificado y pensado para jugar con voces: alargarlas, acortarlas, afinarlas, doblarlas, trocearlas y distorsionarlas.
+
+**Abrir la app:** https://thepoolsch.github.io/PoolBoard/
+
+![Editor de samples con una curva de pitch bend sobre una voz](docs/sample-editor.png)
+
+Todo ocurre en tu navegador. No hay servidor ni cuentas, y tus audios no salen de tu ordenador.
+
+## Qué incluye
+
+- **Channel rack:** secuenciador por pasos y patterns.
+- **Piano roll:** con tus propios sonidos, escala resaltada, velocity, teclado del PC y MIDI.
+- **Sample editor:** stretch sin cambiar el tono, pitch, formantes, curva de pitch bend, warp, slices, reverse, drive y crush. También graba del micrófono.
+- **Playlist:** patterns, audio estirable y automatización.
+- **Mixer:** EQ, filtro, distorsión, bitcrusher, chorus, delay, reverb, compresor, sidechain y limitador.
+- **Proyecto:** autoguardado, deshacer, archivo `.poolboard` con los audios dentro y exportación a WAV de 24 bits.
+
+## Primeros pasos con una voz
+
+1. Pulsa **Import** (o arrastra el archivo) para cargar una acapella, o **Record** para grabarte.
+2. En **Sample editor**, recorta con los tiradores amarillos y usa **Fit to…** para encajarla en compases.
+3. En **Pitch bend**, haz clic sobre la onda para dibujar cómo sube o baja el tono.
+4. En **Slices**, pulsa **Detect** y luego **Send to piano roll**: cada sílaba queda en una tecla desde C4.
+5. Arrastra sonidos y patterns a la playlist. Con la herramienta **Stretch**, tira del borde derecho para alargarlos.
+
+La demo que se abre la primera vez (*Corner Pocket*, 145 BPM, sol# menor) usa todas estas técnicas. La voz es sintetizada por código.
+
+### Hasta dónde llega el stretch
+
+Ningún algoritmo estira sin pérdida. Entre 50% y 200% la voz debería sonar limpia; más allá se oyen artefactos, que en este género suelen usarse como efecto. Siempre se parte del audio original, así que editar muchas veces no degrada el sonido.
+
+La app no separa la voz de una canción ya mezclada: necesitas una acapella o una grabación.
+
+## Desarrollo
+
+Requiere Node 22.
+
+```bash
+npm install
+npm run dev
+```
+
+| Comando | Qué hace |
+|---|---|
+| `npm test` | Pruebas unitarias, incluida la precisión del stretch |
+| `npm run e2e` | Pruebas en Chromium (antes: `npx playwright install chromium`) |
+| `npm run build` | Genera `dist/`, que se puede servir desde cualquier hosting estático |
+
+### Cómo está hecho
+
+| Carpeta | Contenido |
+|---|---|
+| `src/audio/stretchCore.ts` | Stretch y pitch sobre el WASM de [signalsmith-stretch](https://signalsmith-audio.co.uk/code/stretch/) (MIT), ejecutado en Web Workers |
+| `src/audio/scheduler.ts` | Qué suena en cada momento, sin depender de Web Audio |
+| `src/audio/graph.ts` | Grafo de audio, el mismo en directo y al exportar |
+| `src/audio/effects/`, `src/audio/instruments/` | Efectos, sampler y sintetizador |
+| `src/state/`, `src/storage/` | Proyecto, historial y guardado |
+| `src/ui/` | Interfaz (React y canvas) |
+
+Cada push a `main` pasa las pruebas y publica en GitHub Pages. La primera vez hay que activarlo en **Settings → Pages → Source: GitHub Actions**.

@@ -115,6 +115,29 @@ function pass(wasm: StretchWasm, input: Float32Array[], sampleRate: number, outL
   return output
 }
 
+/** Scales `x` so its slow loudness envelope follows `ref`. */
+function matchLevel(x: Float32Array[], ref: Float32Array[], sampleRate: number) {
+  const n = x[0].length, hop = Math.round(sampleRate * 0.02), frames = Math.ceil(n / hop) + 1
+  const energy = (chs: Float32Array[]) => {
+    const e = new Float64Array(frames)
+    for (const c of chs) for (let i = 0; i < n; i++) e[Math.round(i / hop)] += c[i] * c[i]
+    return e
+  }
+  const a = energy(x), b = energy(ref), gain = new Float32Array(frames)
+  let total = 0
+  for (const v of b) total += v
+  const floor = (total / frames) * 1e-4 + 1e-9 // silence stays silent instead of being boosted
+  for (let f = 0; f < frames; f++) {
+    let ea = 0, eb = 0
+    for (let k = Math.max(0, f - 2); k <= Math.min(frames - 1, f + 2); k++) { ea += a[k]; eb += b[k] }
+    gain[f] = Math.min(6, Math.max(0.2, Math.sqrt((eb + floor) / (ea + floor))))
+  }
+  for (const c of x) for (let i = 0; i < n; i++) {
+    const f = i / hop, k = Math.floor(f)
+    c[i] *= gain[k] + (gain[Math.min(frames - 1, k + 1)] - gain[k]) * (f - k)
+  }
+}
+
 /** Exact length `stretch` will produce, in samples. */
 export function stretchedLength(inLen: number, p: StretchParams): number {
   if (p.mode === 'stretch') return Math.max(1, Math.round(inLen * p.ratio))
@@ -171,7 +194,10 @@ export async function stretch(input: Float32Array[], sampleRate: number, p: Stre
   const formantAt = needsFormant
     ? (m: number) => p.formant - (p.preserveFormants ? 12 * Math.log2(speedOf(p, outFracAt(m))) : 0)
     : null
-  const mid = pass(wasm, src, sampleRate, midLen, (m) => back(outFracAt(m)) * srcLen, formantAt)
+  const path = (m: number) => back(outFracAt(m)) * srcLen
+  const mid = pass(wasm, src, sampleRate, midLen, path, formantAt)
+  // Moving formants off the harmonics costs level (6 dB is common), so follow the plain version.
+  if (formantAt) matchLevel(mid, pass(wasm, src, sampleRate, midLen, path, null), sampleRate)
   if (flatPitch) return mid
 
   // Integrate exactly like `cum` so timing does not drift from the stretch pass.

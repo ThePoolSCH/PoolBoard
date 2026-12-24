@@ -58,7 +58,7 @@ function shaper(type: number): Float32Array<ArrayBuffer> {
 
 /** Exponentially decaying stereo noise whose highs die first. */
 function impulse(ctx: BaseAudioContext, decay: number, damp: number): AudioBuffer {
-  const len = Math.round(ctx.sampleRate * Math.min(12, decay * 1.2)), b = ctx.createBuffer(2, len, ctx.sampleRate)
+  const len = Math.round(ctx.sampleRate * Math.min(10, decay)), b = ctx.createBuffer(2, len, ctx.sampleRate)
   for (let c = 0; c < 2; c++) {
     const x = b.getChannelData(c), n = rng(101 + c)
     let lp = 0
