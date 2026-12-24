@@ -20,6 +20,14 @@ export function envelope(p: AudioParam, e: Adsr, base: number, depth: number, on
     p.linearRampToValueAtTime(base, off + Math.max(0.004, e.r))
   }
 }
+/** A slide lasts as long as the note's fade in, and at least this many beats. */
+export const MIN_SLIDE = 0.2
+export const slideBeats = (fade = 0) => Math.max(MIN_SLIDE, fade)
+/** Semitones left to go `x` of the way (0-1) into a slide: quick at first, then settling. */
+export const slideAt = (slide: number, x: number) => slide * (1 - Math.min(1, Math.max(0, x))) ** 2
+/** The rest of a slide as evenly spaced semitone offsets, for setValueCurveAtTime. */
+export const slideCurve = (slide: number, from = 0, points = 33) => Float32Array.from({ length: points }, (_, i) => slideAt(slide, from + ((1 - from) * i) / (points - 1)))
+
 /** Release of a held note. */
 export function letGo(p: AudioParam, e: Adsr, base: number, depth: number, on: number, now: number) {
   p.cancelScheduledValues(now)

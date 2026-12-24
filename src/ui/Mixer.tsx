@@ -52,8 +52,8 @@ function FxCard({ f, i, t }: { f: Fx; i: number; t: MixTrack }) {
       <div className="knobs">
         {f.type === 'sidechain' && <label className="pick">Ducks when this plays<select value={f.source ?? ''} onChange={(e) => { const v = e.target.value; upd((l) => { if (v) l[i].source = v; else delete l[i].source }) }}><option value="">Choose a channel</option>{channels.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label>}
         {def.params.map((d) => d.options && d.key !== 'time'
-          ? <label className="pick" key={d.key}>{d.label}<select value={f.params[d.key]} onChange={(e) => { const v = +e.target.value; upd((l) => { l[i].params[d.key] = v }) }}>{d.options.map((o, k) => <option key={o} value={k}>{o}</option>)}</select></label>
-          : <Knob key={d.key} def={d} value={f.params[d.key]} onChange={(v) => upd((l) => { l[i].params[d.key] = v }, d.key)} onAutomate={(n) => automate({ kind: 'fx', id: f.id, param: d.key }, n)} />)}
+          ? <label className="pick" key={d.key}>{d.label}<select value={f.params[d.key] ?? d.def} onChange={(e) => { const v = +e.target.value; upd((l) => { l[i].params[d.key] = v }) }}>{d.options.map((o, k) => <option key={o} value={k}>{o}</option>)}</select></label>
+          : <Knob key={d.key} def={d} value={f.params[d.key] ?? d.def} onChange={(v) => upd((l) => { l[i].params[d.key] = v }, d.key)} onAutomate={(n) => automate({ kind: 'fx', id: f.id, param: d.key }, n)} />)}
       </div>
     </div>
   )

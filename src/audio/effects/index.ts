@@ -16,7 +16,8 @@ export interface FxNode {
   /** AudioParams touched by `set(key)`, so automation can be cancelled */
   params(key: string): AudioParam[]
   tempo?(bpm: number): void
-  duck?(t: number, bpm: number): void
+  /** `dur`: seconds the note lasts. `late`: it began earlier and is only being picked up now. */
+  duck?(t: number, bpm: number, dur: number, late: boolean): void
   dispose(): void
 }
 const dB = (v: number) => 10 ** (v / 20)
@@ -172,12 +173,14 @@ export function createFx(ctx: BaseAudioContext, fx: Fx, bpm: number): FxNode {
     }
     case 'sidechain': {
       const g = ctx.createGain()
-      let { amount, release } = p
-      made = node(g, g, {}, { amount: (v) => { amount = v }, release: (v) => { release = v } })
-      made.duck = (t, b) => {
-        const rel = (release * 60) / b
-        g.gain.setTargetAtTime(1 - amount, t, 0.003)
-        g.gain.setTargetAtTime(1, t + 0.03 + rel * 0.15, rel / 3)
+      let { amount, release, attack = 0.003, hold = 0 } = p // older projects lack the last two
+      made = node(g, g, {}, { amount: (v) => { amount = v }, release: (v) => { release = v }, attack: (v) => { attack = v }, hold: (v) => { hold = v } })
+      made.duck = (t, b, dur, late) => {
+        if (late && !hold) return
+        const rel = (release * 60) / b, down = attack > 0.003 ? attack / 3 : 0.003
+        g.gain.cancelScheduledValues(t) // a return still pending from the previous note
+        g.gain.setTargetAtTime(1 - amount, t, down)
+        g.gain.setTargetAtTime(1, t + (hold ? Math.max(dur, attack) : 0.03 + attack - 0.003 + rel * 0.15), rel / 3)
       }
       made.params = (k) => (k === 'duck' ? [g.gain] : [])
       break

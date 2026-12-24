@@ -3,10 +3,10 @@ import { dstToSrc, evalCurve, srcToDst } from '../src/audio/curves'
 import { detectOnsets, detectRoot } from '../src/audio/analysis'
 import { BUILTINS, BUILTIN_SR } from '../src/audio/builtins'
 import { FX_DEFS, fromNorm, toNorm } from '../src/audio/effects/defs'
-import { levelAt } from '../src/audio/instruments/envelope'
+import { levelAt, slideAt, slideBeats, slideCurve } from '../src/audio/instruments/envelope'
 import { outFraction, renderEdit } from '../src/audio/renderEdit'
 import { decodeFloatWav, encodeWav } from '../src/audio/wav'
-import { defaultEdit, emptyProject } from '../src/state/defaults'
+import { defaultEdit, emptyProject, patternLengths } from '../src/state/defaults'
 import { emptyHistory, record, redo, undo } from '../src/state/history'
 import { packProject, unpackProject } from '../src/storage/projectFile'
 
@@ -68,6 +68,14 @@ it('envelope levels', () => {
   expect([0, 0.05, 0.1, 0.2, 1].map((t) => +levelAt(e, t).toFixed(3))).toEqual([0, 0.5, 1, 0.75, 0.5])
 })
 
+it('slides start at their offset, settle on the note and can be picked up half way', () => {
+  expect([0, 0.5, 1, 2].map((x) => slideAt(-4, x))).toEqual([-4, -1, -0, -0])
+  const whole = [...slideCurve(-4)], rest = [...slideCurve(-4, 0.5)]
+  expect([whole[0], whole.at(-1)! + 0, rest[0], rest.at(-1)! + 0]).toEqual([-4, 0, -1, 0])
+  for (let i = 1; i < whole.length; i++) expect(whole[i]).toBeGreaterThan(whole[i - 1])
+  expect([slideBeats(), slideBeats(0.1), slideBeats(0.7)]).toEqual([0.2, 0.2, 0.7])
+})
+
 it('undo history coalesces drags', () => {
   let h = emptyHistory<number>()
   h = record(h, 0, 'knob', 0); h = record(h, 1, 'knob', 100); h = record(h, 2, 'other', 200)
@@ -91,4 +99,9 @@ describe('files', () => {
     expect(decodeFloatWav(encodeWav(s.channels, 48000, 'float32'))).toEqual({ channels: s.channels, sampleRate: 48000 })
   })
   it('rejects other files with a readable message', () => expect(() => unpackProject(new Uint8Array([1, 2, 3]))).toThrow(/not a PoolBoard project/))
+})
+
+it('the pattern length list always holds the current length', () => {
+  expect(patternLengths(16)).toEqual([2, 4, 8, 16, 32])
+  expect(patternLengths(64)).toEqual([2, 4, 8, 16, 32, 64])
 })

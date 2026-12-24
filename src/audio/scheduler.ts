@@ -4,7 +4,7 @@ import { evalCurve } from './curves'
 
 export type PlayMode = { kind: 'song' } | { kind: 'pattern'; patternId: string }
 
-export interface NoteEvent { type: 'note'; beat: number; channelId: string; pitch: number; vel: number; len: number; late: number }
+export interface NoteEvent { type: 'note'; beat: number; channelId: string; pitch: number; vel: number; len: number; late: number; slide?: number; fade?: number }
 export interface AudioEvent { type: 'audio'; beat: number; clip: AudioClip; len: number; late: number }
 export type PlayEvent = NoteEvent | AudioEvent
 
@@ -26,7 +26,7 @@ function patternEvents(p: Pattern, origin: number, lo: number, hi: number, from:
         if (beat >= to - EPS || beat >= hi - EPS) continue
         len = end - beat
       }
-      out.push({ type: 'note', beat, channelId, pitch: n.pitch, vel: n.vel, len, late })
+      out.push({ type: 'note', beat, channelId, pitch: n.pitch, vel: n.vel, len, late, ...(n.slide ? { slide: n.slide } : {}), ...(n.fade ? { fade: n.fade } : {}) })
     }
   }
 }

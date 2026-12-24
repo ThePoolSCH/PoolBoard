@@ -1,10 +1,11 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { edit, getUi, selectPattern, setUi, useStore } from '../state/store'
-import { NOTE_NAMES, noteName, SCALES, uid } from '../state/defaults'
+import { NOTE_NAMES, noteName, patternLengths, SCALES, uid } from '../state/defaults'
 import type { Note, SamplerParams } from '../state/types'
 import { engine } from '../audio/engine'
 import { SLICE_BASE } from '../audio/instruments'
 import type { Voice } from '../audio/instruments'
+import { slideAt, slideBeats } from '../audio/instruments/envelope'
 import { Choice, ScrollCanvas, Toggle, useFrame, type Hit, type View } from './widgets'
 import { KEY_MODES } from './keyModes'
 import { press, usePressed } from './keyboard'
@@ -15,11 +16,20 @@ const ROWS = HI - LO + 1
 const SNAPS = [{ v: 1, l: '1/4' }, { v: 0.5, l: '1/8' }, { v: 1 / 3, l: '1/8T' }, { v: 0.25, l: '1/16' }, { v: 1 / 6, l: '1/16T' }, { v: 0.125, l: '1/32' }, { v: 0, l: 'Off' }]
 let clipboard: Note[] = []
 
+type Lane = 'vel' | 'slide' | 'fade'
+/** What the strip under the notes edits. `at` maps a value to its height (0-1), `from` maps back. */
+const LANES: Record<Lane, { label: string; def: number; get: (n: Note) => number; at: (v: number) => number; from: (y: number) => number; text: (v: number, bpm: number) => string; hint: string }> = {
+  vel: { label: 'Velocity', def: 0.85, get: (n) => n.vel, at: (v) => v, from: (y) => Math.max(0.05, y), text: () => '', hint: 'How hard each note plays. Drag a stem.' },
+  slide: { label: 'Slide in', def: 0, get: (n) => n.slide ?? 0, at: (v) => 0.5 + v / 24, from: (y) => Math.round((y - 0.5) * 24), text: (v) => (v ? `${v > 0 ? '+' : ''}${v} st` : ''), hint: 'Where each note comes from: below the line it rises into its pitch, above it falls. Drag a stem, right-click to clear.' },
+  fade: { label: 'Fade in', def: 0, get: (n) => n.fade ?? 0, at: (v) => v, from: (y) => Math.round(y * 32) / 32, text: (v, bpm) => (v ? `${Math.round((v * 60000) / bpm)} ms` : ''), hint: 'How long each note takes to reach full volume, up to one beat. A slide lasts as long as this. Drag a stem, right-click to clear.' },
+}
+
 export function PianoRoll() {
   const p = useStore((s) => s.project), patternId = useStore((s) => s.ui.patternId), channelId = useStore((s) => s.ui.channelId), mode = useStore((s) => s.ui.mode)
   const pat = p.patterns.find((x) => x.id === patternId)!, ch = p.channels.find((x) => x.id === channelId)
   const [zoom, setZoom] = useState(96)
   const [snap, setSnap] = useState(0.25)
+  const [lane, setLane] = useState<Lane>('vel')
   const [picked, setPicked] = useState<Set<string>>(new Set())
   const pressed = usePressed((s) => s.keys)
   const [box, setBox] = useState<{ x0: number; y0: number; x1: number; y1: number } | null>(null)
@@ -93,6 +103,7 @@ export function PianoRoll() {
   const beats = Math.max(pat.len + 4, ...notes.map((n) => n.start + n.len + 1))
 
   const lit = new Set(pressed.values())
+  const laneY = (f: number, h: number) => h - 5 - f * (VEL - 12)
   const draw = (g: CanvasRenderingContext2D, v: View) => {
     const bottom = v.h - VEL
     g.font = `500 11px ${T.font}`; g.textBaseline = 'middle'
@@ -119,6 +130,13 @@ export function PianoRoll() {
       g.fillStyle = on ? '#ffffff' : ch.color
       g.beginPath(); g.roundRect(x, y + 1, w, ROW - 3, 2); g.fill()
       g.globalAlpha = 1
+      if (n.fade) { const fw = Math.min(w, n.fade * zoom); g.fillStyle = alpha('#0f1613', 0.6); g.beginPath(); g.moveTo(x, y + 1); g.lineTo(x + fw, y + 1); g.lineTo(x, y + ROW - 2); g.fill() }
+      if (n.slide) {
+        const t = Math.min(n.len, slideBeats(n.fade)) * zoom
+        g.strokeStyle = on ? '#ffffff' : ch.color; g.lineWidth = 2; g.beginPath()
+        for (let i = 0; i <= 12; i++) g.lineTo(x + (t * i) / 12, y + ROW / 2 - slideAt(n.slide, i / 12) * ROW)
+        g.stroke(); g.lineWidth = 1
+      }
       if (w > 26) { g.fillStyle = '#0f1613'; g.fillText(slices ? `${n.pitch - SLICE_BASE + 1}` : noteName(n.pitch), x + 4, y + ROW / 2) }
     }
     if (box) { g.strokeStyle = T.chalk; g.fillStyle = alpha(T.chalk, 0.15); const x = Math.min(box.x0, box.x1) - v.x, y = Math.min(box.y0, box.y1) - v.y, w = Math.abs(box.x1 - box.x0), h = Math.abs(box.y1 - box.y0); g.fillRect(x, y, w, h); g.strokeRect(x + 0.5, y + 0.5, w, h) }
@@ -146,13 +164,15 @@ export function PianoRoll() {
     }
     g.fillStyle = T.bgAlt; g.fillRect(0, bottom, v.w, VEL)
     g.fillStyle = T.lineStrong; g.fillRect(0, bottom, v.w, 1)
+    if (lane === 'slide') { g.fillStyle = T.lineStrong; g.fillRect(0, laneY(0.5, v.h), v.w, 1) }
     for (const n of notes) {
-      const x = X(n.start) - v.x, h = (VEL - 10) * n.vel
+      const L = LANES[lane], val = L.get(n), x = X(n.start) - v.x, top = laneY(L.at(val), v.h), base = laneY(L.at(lane === 'vel' ? 0 : L.def), v.h), text = L.text(val, p.bpm)
       g.fillStyle = picked.has(n.id) ? '#ffffff' : ch.color
-      g.fillRect(x, v.h - h - 2, 3, h); g.beginPath(); g.arc(x + 1.5, v.h - h - 2, 3.5, 0, 7); g.fill()
+      g.fillRect(x, Math.min(top, base), 3, Math.abs(base - top)); g.beginPath(); g.arc(x + 1.5, top, 3.5, 0, 7); g.fill()
+      if (text) { g.fillStyle = T.dim; g.fillText(text, x + 8, Math.min(v.h - 8, Math.max(bottom + 9, top))) }
     }
     g.restore()
-    g.fillStyle = T.bgAlt; g.fillRect(0, bottom + 1, KEYS, VEL); g.fillStyle = T.dim; g.fillText('Velocity', 8, bottom + VEL / 2)
+    g.fillStyle = T.bgAlt; g.fillRect(0, bottom + 1, KEYS, VEL); g.fillStyle = T.dim; g.fillText(LANES[lane].label, 8, bottom + VEL / 2)
   }
 
   const noteAt = (h: Hit) => { for (let i = notes.length - 1; i >= 0; i--) { const n = notes[i]; if (h.y >= Y(n.pitch) && h.y < Y(n.pitch) + ROW && h.x >= X(n.start) - 1 && h.x <= Math.max(X(n.start) + 7, X(n.start + n.len))) return n } }
@@ -163,16 +183,17 @@ export function PianoRoll() {
   const onDown = (h: Hit) => {
     if (h.vy > viewH() - VEL) {
       if (h.vx < KEYS) return
-      const setVel = (m: Hit) => {
-        const vel = Math.min(1, Math.max(0.05, (viewH() - 2 - m.vy) / (VEL - 10)))
+      const L = LANES[lane], clear = h.e.button === 2
+      const set = (m: Hit) => {
+        const val = clear ? L.def : L.from(Math.min(1, Math.max(0, (viewH() - 5 - m.vy) / (VEL - 12))))
         change((l) => {
           const near = l.filter((n) => Math.abs(X(n.start) + 1 - m.x) < 8)
           const hit = near.filter((n) => picked.has(n.id)).length ? near.filter((n) => picked.has(n.id)) : near
-          return l.map((n) => (hit.includes(n) ? { ...n, vel } : n))
-        }, 'vel')
+          return l.map((n) => (hit.includes(n) ? { ...n, [lane]: val } : n))
+        }, lane)
       }
-      setVel(h)
-      return setVel
+      set(h)
+      return set
     }
     if (h.vy < RULER) return
     if (h.vx < KEYS) {
@@ -246,13 +267,15 @@ export function PianoRoll() {
       <div className="bar">
         <select aria-label="Channel" value={ch.id} onChange={(e) => setUi({ channelId: e.target.value })}>{p.channels.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select>
         <select aria-label="Pattern" value={pat.id} onChange={(e) => selectPattern(e.target.value)}>{p.patterns.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select>
-        <select aria-label="Pattern length" value={pat.len} onChange={(e) => { const v = +e.target.value; edit((d) => { d.patterns.find((x) => x.id === pat.id)!.len = v }) }}>{[2, 4, 8, 16, 32].map((b) => <option key={b} value={b}>{b < 4 ? 'Half bar' : `${b / 4} bar${b > 4 ? 's' : ''}`}</option>)}</select>
+        <select aria-label="Pattern length" value={pat.len} onChange={(e) => { const v = +e.target.value; edit((d) => { d.patterns.find((x) => x.id === pat.id)!.len = v }) }}>{patternLengths(pat.len).map((b) => <option key={b} value={b}>{b === 2 ? 'Half bar' : `${b / 4} bar${b > 4 ? 's' : ''}`}</option>)}</select>
         {ch.inst.kind === 'sampler' && <Choice<SamplerParams['keys']> label="What the keys play" value={ch.inst.keys} onChange={(v) => edit((d) => { const i = d.channels.find((c) => c.id === ch.id)!.inst; if (i.kind === 'sampler') { i.keys = v; if (v !== 'resample') i.gate = true } })} options={KEY_MODES} />}
         <span className="dim">Snap</span>
         <select aria-label="Snap" value={snap} onChange={(e) => setSnap(+e.target.value)}>{SNAPS.map((s) => <option key={s.l} value={s.v}>{s.l}</option>)}</select>
         <span className="dim">Scale</span>
         <select aria-label="Scale root" value={p.scale.root} onChange={(e) => { const v = +e.target.value; edit((d) => { d.scale.root = v }) }}>{NOTE_NAMES.map((n, i) => <option key={n} value={i}>{n}</option>)}</select>
         <select aria-label="Scale" value={p.scale.name} onChange={(e) => { const v = e.target.value; edit((d) => { d.scale.name = v }) }}>{Object.keys(SCALES).map((n) => <option key={n}>{n}</option>)}</select>
+        <span className="dim">Strip</span>
+        <select aria-label="Strip under the notes" value={lane} data-hint={LANES[lane].hint} onChange={(e) => setLane(e.target.value as Lane)}>{(Object.keys(LANES) as Lane[]).map((k) => <option key={k} value={k}>{LANES[k].label}</option>)}</select>
         <div className="grow" />
         {mode === 'song' && <Toggle on={false} onChange={() => setUi({ mode: 'pattern' })} hint="The transport is set to play the song. Switch it to loop this pattern.">Loop this pattern</Toggle>}
         <button className="icon" aria-label="Zoom out" onClick={() => setZoom((z) => Math.max(12, z / 1.3))}>-</button>

@@ -11,11 +11,11 @@ Todo ocurre en tu navegador. No hay servidor ni cuentas, y tus audios no salen d
 ## Qué incluye
 
 - **Channel rack:** secuenciador por pasos y patterns.
-- **Piano roll:** con tus propios sonidos, escala resaltada, velocity, teclado del PC y MIDI.
+- **Piano roll:** con tus propios sonidos, escala resaltada, teclado del PC y MIDI. La franja inferior edita, nota por nota, **Velocity**, **Slide in** y **Fade in**.
 - **Sample editor:** stretch sin cambiar el tono, pitch, formantes, curva de pitch bend, warp, slices, reverse, drive y crush. También graba del micrófono.
-- **Sintetizador:** dos osciladores, unison, FM, filtro, wobble y glide entre notas que se tocan.
+- **Sintetizador:** dos osciladores, unison, FM, filtro, wobble, vibrato y glide entre notas que se tocan.
 - **Playlist:** patterns, audio estirable y automatización.
-- **Mixer:** EQ, filtro, distorsión, bitcrusher, chorus, delay, reverb, compresor, sidechain y limitador.
+- **Mixer:** EQ, filtro, distorsión, bitcrusher, chorus, delay, reverb, compresor, limitador y sidechain (con **Hold**, la pista sigue baja mientras dura la nota que lo dispara).
 - **Proyecto:** autoguardado, deshacer, archivo `.poolboard` con los audios dentro y exportación a WAV de 24 bits.
 
 ## Primeros pasos con una voz
@@ -27,6 +27,15 @@ Todo ocurre en tu navegador. No hay servidor ni cuentas, y tus audios no salen d
 5. Arrastra sonidos y patterns a la playlist. Con la herramienta **Stretch**, tira del borde derecho para alargarlos.
 
 Para ver todas estas técnicas en uso, abre **File → Load vocal demo** (*Corner Pocket*). Su voz es sintetizada por código.
+
+## Que una nota no entre de golpe
+
+En el piano roll, elige qué edita la franja de abajo:
+
+- **Slide in:** semitonos desde los que la nota sube (o baja) hasta su tono. Arrastra por debajo de la línea central para que suba.
+- **Fade in:** tiempo que tarda en llegar a todo su volumen. También es lo que dura el **Slide in**.
+
+El clic derecho sobre la franja quita el valor. Funciona con sintetizadores y con tus propios sonidos. La pista *Melody* de la canción usa las dos.
 
 ## La canción que se abre por defecto
 

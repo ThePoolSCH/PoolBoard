@@ -1,8 +1,8 @@
-import type { SamplerParams, Sound, SynthParams } from '../../state/types'
+import type { Adsr, SamplerParams, Sound, SynthParams } from '../../state/types'
 import { rng } from '../builtins'
 import { bank } from '../bank'
 import { outFraction } from '../renderEdit'
-import { envelope, letGo } from './envelope'
+import { envelope, letGo, slideCurve } from './envelope'
 
 export interface Voice {
   /** note-off for held (live) notes */
@@ -10,8 +10,12 @@ export interface Voice {
   /** hard stop with a short declick */
   kill(t: number): void
   ended: Promise<void>
+  /** the next note takes over from this one: shortens the release so they do not blur together */
+  handOver?(): void
 }
-export interface NoteOn { pitch: number; vel: number; when: number; dur: number | null; late?: number; bpm: number; from?: number }
+/** Times in seconds. `from`: pitch to glide from. `slide`: semitones off at the start, gone after `slideTime`. */
+export interface NoteOn { pitch: number; vel: number; when: number; dur: number | null; late?: number; bpm: number; from?: number; slide?: number; slideTime?: number; fade?: number }
+const withFade = (e: Adsr, fade = 0) => (fade > e.a ? { ...e, a: fade } : e)
 
 function track(ctx: BaseAudioContext, amp: GainNode, sources: AudioScheduledSourceNode[], nodes: AudioNode[], release: () => void): Voice {
   let left = sources.length
@@ -60,10 +64,14 @@ export function playSampler(ctx: BaseAudioContext, dest: AudioNode, p: SamplerPa
   src.connect(amp).connect(dest)
   const looping = p.loop && p.gate
   if (looping) { src.loop = true; src.loopStart = t0; src.loopEnd = t0 + span }
-  const natural = span / rate - late
+  let natural = span / rate - late
+  const bend = n.slide && n.slideTime && late < n.slideTime ? { time: n.slideTime - late, rates: slideCurve(n.slide, late / n.slideTime).map((st) => rate * 2 ** (st / 12)) } : null
+  // Sliding changes the speed, so the sound runs out earlier or later.
+  if (bend) natural += bend.time * (1 - bend.rates.reduce((a, b) => a + b, 0) / bend.rates.length / rate)
   if (!looping && natural <= 0.002) { src.disconnect(); amp.disconnect(); return null }
   const start = n.when
-  const env = p.env
+  if (bend) src.playbackRate.setValueCurveAtTime(bend.rates as Float32Array<ArrayBuffer>, start, bend.time)
+  const env = withFade(p.env, n.fade)
   const off = !p.gate ? null : n.dur === null ? null : start + (looping ? n.dur : Math.min(n.dur, natural))
   envelope(amp.gain, env, 0, n.vel, start, off, late)
   if (p.keys === 'slices' && !looping) {
@@ -106,6 +114,9 @@ function driveCurve(d: number) {
   return c
 }
 
+/** release of a note when the next one continues it, in seconds */
+const HAND_OVER = 0.02
+const VIBRATO_HZ = 5.4, VIBRATO_FROM = 0.2, VIBRATO_GROWS = 0.3
 export function playSynth(ctx: BaseAudioContext, dest: AudioNode, p: SynthParams, n: NoteOn): Voice {
   const hz = 440 * 2 ** ((n.pitch - 69) / 12), late = n.late ?? 0, start = n.when
   const amp = ctx.createGain(), f1 = new BiquadFilterNode(ctx, { type: 'lowpass', frequency: p.cutoff, Q: p.res }), f2 = new BiquadFilterNode(ctx, { type: 'lowpass', frequency: p.cutoff, Q: 0 })
@@ -140,6 +151,7 @@ export function playSynth(ctx: BaseAudioContext, dest: AudioNode, p: SynthParams
   if (p.sub > 0) osc('sine', hz / (hz > 90 ? 2 : 1)).connect(add(new GainNode(ctx, { gain: p.sub * 0.5 }))).connect(amp)
   amp.connect(dest)
 
+  const pitched = sources.filter((s) => s instanceof OscillatorNode)
   let lfo: OscillatorNode | null = null
   if (p.lfoAmt > 0) {
     const rate = n.bpm / 60 / p.lfoRate
@@ -147,18 +159,35 @@ export function playSynth(ctx: BaseAudioContext, dest: AudioNode, p: SynthParams
     const depth = add(new GainNode(ctx, { gain: p.lfoAmt * 100 }))
     lfo.connect(depth); depth.connect(f1.detune); depth.connect(f2.detune)
   }
-  const off = n.dur === null ? null : start + n.dur
+  const off = n.dur === null ? null : start + n.dur, env = withFade(p.env, n.fade)
   if (p.envAmt) for (const f of [f1, f2]) envelope(f.detune, p.fenv, 0, p.envAmt * 100, start, off, late)
-  envelope(amp.gain, p.env, 0, n.vel, start, off, late)
-  if (p.glide && n.from !== undefined && n.from !== n.pitch && late < p.glide) for (const o of sources) if (o instanceof OscillatorNode && o !== lfo) {
+  envelope(amp.gain, env, 0, n.vel, start, off, late)
+  if (n.slide && n.slideTime && late < n.slideTime) {
+    const curve = slideCurve(n.slide, late / n.slideTime)
+    for (const o of pitched) { const to = o.detune.value; o.detune.setValueCurveAtTime(curve.map((st) => to + st * 100) as Float32Array<ArrayBuffer>, start, n.slideTime - late) }
+  } else if (p.glide && n.from !== undefined && n.from !== n.pitch && late < p.glide) for (const o of pitched) {
     const to = o.detune.value
     o.detune.setValueAtTime(to + (n.from - n.pitch) * 100 * (1 - late / p.glide), start)
     o.detune.linearRampToValueAtTime(to, start + p.glide - late)
   }
+  if (p.vibrato && (n.dur === null || n.dur + late > VIBRATO_FROM)) {
+    // Like a singer: a held note starts straight and begins to waver.
+    const depth = add(new GainNode(ctx, { gain: 0 })), t = (s: number) => start + Math.max(0, s - late)
+    osc('sine', VIBRATO_HZ).connect(depth)
+    for (const o of pitched) depth.connect(o.detune)
+    depth.gain.setValueAtTime(p.vibrato * Math.min(1, Math.max(0, (late - VIBRATO_FROM) / VIBRATO_GROWS)), t(VIBRATO_FROM))
+    depth.gain.linearRampToValueAtTime(p.vibrato, t(VIBRATO_FROM + VIBRATO_GROWS) + 0.001)
+  }
   for (const s of sources) { s.start(start); if (off !== null) s.stop(off + p.env.r + 0.02) }
-  return track(ctx, amp, sources, nodes, () => {
+  const voice = track(ctx, amp, sources, nodes, () => {
     const now = ctx.currentTime
-    letGo(amp.gain, p.env, 0, n.vel, start, now)
-    for (const s of sources) s.stop(now + p.env.r + 0.02)
+    letGo(amp.gain, env, 0, n.vel, start, now)
+    for (const s of sources) s.stop(now + env.r + 0.02)
   })
+  if (off !== null && env.r > HAND_OVER) voice.handOver = () => {
+    if (ctx.currentTime >= off) return
+    amp.gain.cancelScheduledValues(off + 0.0005) // keeps the level reached at `off`
+    amp.gain.linearRampToValueAtTime(0, off + HAND_OVER)
+  }
+  return voice
 }

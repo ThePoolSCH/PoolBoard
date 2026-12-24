@@ -3,11 +3,14 @@ import type { AutoTarget, Channel, Fx, MixTrack, Project, Sound } from '../state
 import { createFx, move, type FxNode, type Move } from './effects'
 import { FX_DEFS, fromNorm, PAN_DEF, VOL_DEF } from './effects/defs'
 import { playSampler, playSynth, type NoteOn, type Voice } from './instruments'
+import { slideBeats } from './instruments/envelope'
 import { bank } from './bank'
 import { targetKey, type PlayEvent } from './scheduler'
 
 /** seconds of fade at the edges of audio clips */
 const FADE = 0.004
+/** seconds between two notes that still count as touching */
+const TOUCH = 0.004
 const taper = (v: number) => v * v * 1.25 // 80 % sits near unity
 
 class Strip {
@@ -118,11 +121,15 @@ export class Graph {
     const c = this.chans.get(channelId), s = this.channels.get(channelId)
     if (!c || !s) return null
     if (c.inst.kind === 'synth') {
-      // Touching notes slide: remember where the previous one was and when it ends.
-      const prev = c.inst.glide ? this.slides.get(channelId) : undefined
-      if (c.inst.glide) this.slides.set(channelId, { pitch: n.pitch, start: n.when, end: n.dur === null ? Infinity : n.when + n.dur })
-      const from = prev && prev.start < n.when && prev.end >= n.when - 0.004 ? prev.pitch : undefined
-      return this.keep(playSynth(this.ctx, s.input, c.inst, { ...n, from }))
+      if (!c.inst.glide) return this.keep(playSynth(this.ctx, s.input, c.inst, n))
+      // Legato: a note that touches or overlaps an earlier one slides from it, and takes over if that one ends here.
+      const near = (this.slides.get(channelId) ?? []).filter((x) => x.end >= n.when - TOUCH)
+      const last = Math.max(...near.map((x) => x.start).filter((t) => t < n.when - 1e-6))
+      const prev = near.filter((x) => x.start === last).sort((a, b) => Math.abs(a.pitch - n.pitch) - Math.abs(b.pitch - n.pitch))[0]
+      if (prev && prev.end <= n.when + TOUCH) prev.voice.handOver?.()
+      const voice = playSynth(this.ctx, s.input, c.inst, { ...n, from: prev?.pitch })
+      this.slides.set(channelId, [...near, { pitch: n.pitch, start: n.when, end: n.dur === null ? Infinity : n.when + n.dur, voice }])
+      return this.keep(voice)
     }
     const sound = c.inst.soundId ? this.sounds.get(c.inst.soundId) : undefined
     return sound ? this.keep(playSampler(this.ctx, s.input, c.inst, sound, n)) : null
@@ -134,8 +141,8 @@ export class Graph {
     if (e.type === 'note') {
       const c = this.chans.get(e.channelId)
       const silent = c && (c.mute || (this.project.channels.some((x) => x.solo) && !c.solo))
-      if (e.late === 0 && !silent) for (const d of this.duckers.get(e.channelId) ?? []) d.duck!(t, this.bpm)
-      this.note(e.channelId, { pitch: e.pitch, vel: e.vel, when: t, dur: Math.max(0.01, e.len * spb), late: e.late * spb, bpm: this.bpm })
+      if (!silent) for (const d of this.duckers.get(e.channelId) ?? []) d.duck!(t, this.bpm, e.len * spb, e.late > 0)
+      this.note(e.channelId, { pitch: e.pitch, vel: e.vel, when: t, dur: Math.max(0.01, e.len * spb), late: e.late * spb, bpm: this.bpm, slide: e.slide, slideTime: slideBeats(e.fade) * spb, fade: (e.fade ?? 0) * spb })
       return
     }
     const { clip } = e, sound = this.sounds.get(clip.soundId)
@@ -164,7 +171,7 @@ export class Graph {
     else if (this.live) { const run = this.run; void bank.render(sound, x).then((b) => { if (run === this.run) begin(b) }, () => {}) }
   }
   private run = 0
-  private slides = new Map<string, { pitch: number; start: number; end: number }>()
+  private slides = new Map<string, { pitch: number; start: number; end: number; voice: Voice }[]>()
 
   private paramsOf(t: AutoTarget): { params: AudioParam[]; set: (norm: number, time: number, how: Move) => void } | null {
     if (t.kind === 'fx') {

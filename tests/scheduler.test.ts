@@ -36,6 +36,13 @@ describe('collect', () => {
     expect(ev.find((e) => e.type === 'note')).toMatchObject({ beat: 11.75, late: 0.25, len: 0.75 })
     expect(ev.find((e) => e.type === 'audio')).toMatchObject({ beat: 11.75, late: 9.75, len: 0.25 })
   })
+  it('carries how a note comes in, and leaves plain notes plain', () => {
+    const p = project(); p.patterns[0].notes.ch = [{ ...note(0), slide: -3, fade: 0.5 }, { ...note(1), slide: 0 }]
+    const [a, b] = collect(p, { kind: 'pattern', patternId: 'a' }, 0, 4)
+    expect(a).toMatchObject({ slide: -3, fade: 0.5 })
+    expect(b).not.toHaveProperty('slide')
+    expect(b).not.toHaveProperty('fade')
+  })
   it('skips muted rows', () => {
     const p = project(); p.rows[0].mute = true
     expect(collect(p, { kind: 'song' }, 0, 32)).toEqual([])

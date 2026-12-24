@@ -57,3 +57,6 @@ export function emptyProject(): Project {
 }
 /** Slices map to keys upward from C4, so more than this would not fit the keyboard. */
 export const SLICE_LIMIT = 47
+
+/** Pattern lengths to offer, in beats. The current one is always among them. */
+export const patternLengths = (current: number) => [...new Set([2, 4, 8, 16, 32, current])].sort((a, b) => a - b)

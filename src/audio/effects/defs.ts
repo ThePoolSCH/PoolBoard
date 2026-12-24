@@ -50,7 +50,9 @@ export const FX_DEFS: Record<FxType, { label: string; params: ParamDef[] }> = {
     { key: 'makeup', label: 'Makeup', min: 0, max: 24, def: 4, unit: 'dB', auto: true }] },
   sidechain: { label: 'Sidechain', params: [
     { key: 'amount', label: 'Amount', min: 0, max: 1, def: 0.8, unit: '%' },
-    { key: 'release', label: 'Release', min: 0.05, max: 2, def: 0.4, curve: 'log', unit: 'beats' }] },
+    { key: 'attack', label: 'Attack', min: 0.003, max: 0.3, def: 0.003, curve: 'log', unit: 's' },
+    { key: 'release', label: 'Release', min: 0.05, max: 2, def: 0.4, curve: 'log', unit: 'beats' },
+    { key: 'hold', label: 'Hold', min: 0, max: 1, def: 0, step: 1, options: ['Off', 'On'] }] },
   limiter: { label: 'Limiter', params: [
     { key: 'gain', label: 'Gain', min: -12, max: 24, def: 0, unit: 'dB', auto: true },
     { key: 'ceiling', label: 'Ceiling', min: -12, max: 0, def: -0.5, unit: 'dB' },

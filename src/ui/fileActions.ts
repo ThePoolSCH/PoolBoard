@@ -18,12 +18,23 @@ function download(data: Uint8Array<ArrayBuffer>, name: string, type: string) {
 }
 const fileName = (p: Project) => p.name.trim().replace(/[^\p{L}\p{N} _-]+/gu, '').trim() || 'poolboard'
 
-/** The first default was the vocal demo: visitors who never touched it get the current one, once. */
-function firstLookAtNewDefault() {
-  const key = 'poolboard-default-song'
-  try { const seen = localStorage.getItem(key); localStorage.setItem(key, '1'); return !seen } catch { return false }
+const SEEN = 'poolboard-default-song', VERSION = '2'
+/** Fingerprints of the default song as it was in earlier versions. */
+const OLD_SONGS = new Set(['129554-mikf1v'])
+function fingerprint(p: Project) {
+  const s = JSON.stringify(p)
+  let h = 2166136261
+  for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619)
+  return `${s.length}-${(h >>> 0).toString(36)}`
 }
-const untouchedOldDefault = (p: Project) => JSON.stringify(p) === JSON.stringify(demoProject())
+/** A visitor whose saved project is an earlier default, never edited, gets the current one. Only once per version. */
+function outdatedDefault(p: Project) {
+  let seen: string | null = null
+  try { seen = localStorage.getItem(SEEN) } catch { return false }
+  if (seen === VERSION) return false
+  return OLD_SONGS.has(fingerprint(p)) || (!seen && JSON.stringify(p) === JSON.stringify(demoProject()))
+}
+const markSeen = () => { try { localStorage.setItem(SEEN, VERSION) } catch { /* private mode */ } }
 function open(p: Project) {
   useStore.getState().load(p)
   void bank.prepare(p) // so Play starts at once
@@ -31,10 +42,9 @@ function open(p: Project) {
 
 /** Loads the autosaved project, or the default song on a first visit. */
 export async function boot() {
-  const fresh = firstLookAtNewDefault()
   try {
     const p = await loadCurrent()
-    if (p && !(fresh && untouchedOldDefault(p))) {
+    if (p && !outdatedDefault(p)) {
       const missing: string[] = []
       for (const id of usedSamples(p)) {
         const s = await getSample(id)
@@ -43,8 +53,12 @@ export async function boot() {
       open(p)
       if (missing.length) toast(`${missing.length} sound(s) could not be found in this browser and will be silent.`, true)
       void pruneSamples(usedSamples(p))
-    } else open(killProject())
+    } else {
+      open(killProject())
+      if (p) await saveCurrent(getProject()).catch(() => {}) // otherwise the next visit would load the old one again
+    }
   } catch { open(killProject()) }
+  markSeen()
   let timer = 0
   const save = () => { timer = 0; void saveCurrent(getProject()).catch(() => {}) }
   useStore.subscribe((s, prev) => { if (s.project !== prev.project) { clearTimeout(timer); timer = window.setTimeout(save, 600) } })

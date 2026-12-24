@@ -1,6 +1,6 @@
 import { memo } from 'react'
 import { addChannel, edit, setUi, useStore } from '../state/store'
-import { samplerParams, SYNTH_PRESETS, uid } from '../state/defaults'
+import { patternLengths, samplerParams, SYNTH_PRESETS, uid } from '../state/defaults'
 import { PAN_DEF, VOL_DEF } from '../audio/effects/defs'
 import { SLICE_BASE } from '../audio/instruments'
 import type { Channel, Note, Pattern, Project } from '../state/types'
@@ -83,7 +83,7 @@ export function ChannelRack() {
           }}><Icon n="plus" />Add channel</button>
           <span className="dim">Pattern length</span>
           <select aria-label="Pattern length" value={pat.len} onChange={(e) => { const v = +e.target.value; edit((d) => { d.patterns.find((x) => x.id === pat.id)!.len = v }) }}>
-            {[2, 4, 8, 16, 32].map((b) => <option key={b} value={b}>{b < 4 ? 'Half bar' : `${b / 4} bar${b > 4 ? 's' : ''}`}</option>)}
+            {patternLengths(pat.len).map((b) => <option key={b} value={b}>{b === 2 ? 'Half bar' : `${b / 4} bar${b > 4 ? 's' : ''}`}</option>)}
           </select>
         </div>
       </div>

@@ -2,7 +2,13 @@ import type { CurvePoint, WarpMarker } from '../audio/curves'
 export type { CurvePoint, WarpMarker }
 
 /** Beats are quarter notes everywhere. */
-export interface Note { id: string; start: number; len: number; pitch: number; vel: number }
+export interface Note {
+  id: string; start: number; len: number; pitch: number; vel: number
+  /** semitones away from the pitch where the note begins; it then slides into place */
+  slide?: number
+  /** beats the note takes to reach full volume */
+  fade?: number
+}
 
 export interface Pattern { id: string; name: string; color: string; len: number; notes: Record<string, Note[]> }
 
@@ -62,6 +68,8 @@ export interface SynthParams {
   drive: number
   /** seconds to slide from the previous note when two notes touch */
   glide?: number
+  /** cents of pitch wobble that grows on held notes */
+  vibrato?: number
 }
 
 export interface Channel {
